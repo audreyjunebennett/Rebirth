@@ -41,20 +41,6 @@ PORT            = int(os.environ.get("CLAUDIA_PWA_PORT",          "8080"))
 BEE_ICON_PATH   = ASSETS_DIR / "bee" / "bee-svgrepo-com.svg"
 CANONICAL_ICON_PATH = ASSETS_DIR / "Canonical Icons" / "icon.svg"
 
-# API keys — must come from .env or system env. Empty default = clear failure if not set.
-GROQ_KEY    = os.environ.get("GROQ_API_KEY",   "")
-GEMINI_KEY  = os.environ.get("GEMINI_API_KEY", "")
-OLLAMA_URL  = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
-
-GROQ_MODEL   = os.environ.get("GROQ_MODEL",   "llama-3.3-70b-versatile")
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.0-flash")
-LOCAL_MODEL  = os.environ.get("CLAUDIA_LOCAL_MODEL", "qwen3:30b-a3b")
-
-# Warn loudly at startup if any key is missing — prevents silent fallback to wrong provider
-_missing_keys = [n for n, v in (("GROQ_API_KEY", GROQ_KEY), ("GEMINI_API_KEY", GEMINI_KEY)) if not v]
-if _missing_keys:
-    print(f"\n  [!] WARNING: missing API key(s) in env: {', '.join(_missing_keys)}", file=sys.stderr)
-    print(f"  [!] Add them to D:\\Rebirth\\.env or set as system env vars.\n", file=sys.stderr)
 
 # ── Gateway (claudia-gateway on port 3000) ────────────────────────────────────
 GATEWAY_URL   = os.environ.get("CLAUDIA_GATEWAY_URL",   "http://localhost:3000")
@@ -394,35 +380,21 @@ async def claudia_avatar_sm():
 
 @app.get("/api/models")
 async def list_models():
+    """List available models — gateway-only."""
     models = []
-    # Local Ollama models
-    try:
-        async with httpx.AsyncClient(timeout=3) as client:
-            r = await client.get(f"{OLLAMA_URL}/api/tags")
-            if r.status_code == 200:
-                for m in r.json().get("models", []):
-                    models.append({
-                        "id": m["name"],
-                        "provider": "ollama",
-                        "label": f"Local · {m['name']}",
-                    })
-    except Exception:
-        pass
-    # Gateway — virtual model (Claudia-x.y.z) triggers RAG + routing; raw upstream ids skip RAG
+    # Gateway — virtual model (Claudia-x.y.z) triggers RAG + routing
     try:
         async with httpx.AsyncClient(timeout=3) as client:
             r = await client.get(f"{GATEWAY_URL}/health")
             if r.status_code == 200:
                 vm = await gateway_virtual_model(client) or GATEWAY_VIRTUAL_FALLBACK
-                models.insert(0, {
+                models.append({
                     "id": vm,
                     "provider": "gateway",
                     "label": "✦ Gateway (RAG + auto-route)",
                 })
     except Exception:
-        pass  # gateway not running, just skip it
-    models.append({"id": GEMINI_MODEL, "provider": "gemini", "label": f"Gemini · {GEMINI_MODEL}"})
-    models.append({"id": GROQ_MODEL,   "provider": "groq",   "label": f"Groq · {GROQ_MODEL}"})
+        pass  # gateway not running, return empty list
     return models
 
 
